@@ -794,10 +794,6 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           Traer catálogo LG Importados
         </button>
-        <button class="btn btn-outline pl-perfume-only" id="pl-mobilezone-btn" onclick="importSiteCatalog('mobilezone')" title="Trae los perfumes con stock de mobilezone.com.py (precio US$ del sitio, sin body splash ni lociones). Si ya estaba cargado, lo reemplaza.">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          Traer catálogo Mobile Zone
-        </button>
         <button class="btn btn-outline pl-perfume-only" id="pl-intershop-btn" onclick="importSiteCatalog('intershop')" title="Trae los perfumes disponibles de intershop.com.py (precio US$ del sitio). Si ya estaba cargado, lo reemplaza.">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           Traer catálogo Intershop
@@ -813,7 +809,7 @@
             onchange="setAsmRate(this.value)" />
           <span class="col-tip" data-tip="Cotización con la que ASM pasa sus precios de US$ a guaraníes. Vacío: se usa la que publica la tienda al traer el catálogo. Si cargás un valor, se usa ese."></span>
         </label>
-        <button class="btn btn-outline pl-perfume-only" id="pl-all-sites-btn" onclick="importAllSiteCatalogs()" title="Trae Ponto Com, Elegancia, Atacado Connect, Genove, Star Company, Multipass, LG Importados, Mobile Zone, Intershop y ASM Importados uno detrás del otro (un par de minutos) y avisa al final. Macedonia y Madrid Center se cargan aparte con su archivo.">
+        <button class="btn btn-outline pl-perfume-only" id="pl-all-sites-btn" onclick="importAllSiteCatalogs()" title="Trae Ponto Com, Elegancia, Atacado Connect, Genove, Star Company, Multipass, LG Importados, Intershop y ASM Importados uno detrás del otro (un par de minutos) y avisa al final. Macedonia y Madrid Center se cargan aparte con su archivo.">
           Traer todos
         </button>
         <label class="pl-perfume-only" style="display:inline-flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);">
@@ -10124,20 +10120,20 @@ async function importMacedoniaFile(file) {
 // Los tres sitios tienen una API pública con CORS abierto, así que la app los lee directo, sin el Worker:
 //  - Elegancia (eleganciacompany.com): Laravel, /api/productos?menu_id=perfumes&limit=500&page=N. Precio en US$
 //    "sin IVA" (`precio`, el que muestra el sitio), stock por producto, marca del sitio. Los con stock vienen primero.
-//  - Atacado Connect (atacadoconnect.com): el catálogo vive en Typesense, con la clave de solo búsqueda que el sitio
-//    manda a todos los navegadores. El nombre es `nome_site_es`, el mismo de su Excel "Baixar lista"
+//  - Atacado Connect (atacadoconnect.com): Typesense propio en ts1..ts3.atacadoconnect.com, con CORS abierto,
+//    foto y la clave de solo búsqueda que el sitio manda a todos los navegadores. El nombre es `nome_site_es`, el mismo de su Excel "Baixar lista"
 //    (perfumes-produtos.xlsx): así siguen valiendo las decisiones de duplicados ya tomadas sobre esa lista.
 //  - Genove (genove.com.py): /api/products con la x-api-key pública del sitio. Precio minorista (`price`; el
-//    mayorista `wholesale_price` se guarda en el ítem). Subcategorías 101 Árabes / 102 Nicho / 103 Designer como
-//    señal de categoría (siteCat) y 104 Kids para excluir.
+//    mayorista `wholesale_price` se guarda en el ítem). Subcategorías 1 Árabes / 2 Nicho / 3 Designer como
+//    señal de categoría (siteCat), renumeradas el 2026-11-29; Kids ya no existe.
 const ELEGANCIA_API = 'https://api.eleganciacompany.com/api/productos?menu_id=perfumes&limit=500&page=';
-const ATACADO_SEARCH = 'https://g60raov4ucnxt3esp-1.a2.typesense.net/collections/produtos/documents/search';
-const ATACADO_KEY = 'hpnRx11Ff6sXvmpg7Zk591hQHeEswmle'; // clave pública de solo búsqueda del sitio
-const ATACADO_PERFUME_CLASSES = ['Perfume Unissex', 'Perfume Feminino', 'Perfume Masculino']; // sin Infantil ni Body Splash
+const ATACADO_HOSTS = ['https://ts1.atacadoconnect.com', 'https://ts2.atacadoconnect.com', 'https://ts3.atacadoconnect.com'];
+const ATACADO_KEY = '6qb5EsWAxBNFz9salc5RMU8FMUROM2MB'; // clave pública de solo búsqueda del sitio
+const ATACADO_PERFUME_CLASSES = ['Unissex', 'Feminino', 'Masculino', 'Perfumes']; // sin Infantil ni Colônia & Body Splash; renombradas el 2026-11-29
 const GENOVE_API = 'https://genove.com.py/api/products';
 const GENOVE_KEY = '5e510dc82893a7f7a0e6bdf9c52a190fa7388dd34119a228155755e7b565ffdf'; // x-api-key pública del sitio
-const GENOVE_PERFUMARIA = 26;
-const GENOVE_SUBCATS = { 101: 'arabe', 102: 'nicho', 103: 'disenador', 104: 'kids' };
+const GENOVE_PERFUMARIA = 1;
+const GENOVE_SUBCATS = { 1: 'arabe', 2: 'nicho', 3: 'disenador' };
 
 // Marcas del sitio escritas distinto a la canónica. '' = no usar (Atacado pone "MAISON" a líneas de varias casas).
 const PL_SITE_BRAND_MAP = {
@@ -10296,20 +10292,40 @@ async function plFetchStarCompanyRows(progress) {
   }));
 }
 
+// Cada página empieza por ts1; solo errores de red, timeout o del servidor prueban otro host.
+async function plFetchAtacadoJson(path, headers) {
+  let lastError;
+  for (const host of ATACADO_HOSTS) {
+    let r;
+    try {
+      r = await fetch(host + path, { headers, signal: AbortSignal.timeout(60000) });
+      if (r.ok) return await r.json();
+    } catch (err) {
+      lastError = err.name === 'TimeoutError' ? new Error('no respondió en 60 s') : err;
+      continue;
+    }
+    lastError = new Error(`respondió ${r.status}`);
+    if (r.status < 500) throw lastError;
+  }
+  throw lastError;
+}
+
 async function plFetchAtacadoRows(progress) {
   const filter = `classificacao_br:=[${ATACADO_PERFUME_CLASSES.map(c => '`' + c + '`').join(',')}] && estoque:=true`;
-  const url = page => `${ATACADO_SEARCH}?` + new URLSearchParams({ q: '*', query_by: 'nome_site_es', filter_by: filter, per_page: 250, page });
+  const url = page => `/collections/produtos/documents/search?` + new URLSearchParams({ q: '*', query_by: 'nome_site_es', filter_by: filter, per_page: 250, page });
   const headers = { 'X-TYPESENSE-API-KEY': ATACADO_KEY };
-  const first = await plFetchJson(url(1), headers);
+  const first = await plFetchAtacadoJson(url(1), headers);
   progress(first.hits.length);
   const rest = await plMapLimit(Array.from({ length: Math.max(0, Math.ceil(first.found / 250) - 1) }, (_, i) => i + 2), 4,
-    async p => { const d = await plFetchJson(url(p), headers); progress(d.hits.length); return d; });
+    async p => { const d = await plFetchAtacadoJson(url(p), headers); progress(d.hits.length); return d; });
   return [first, ...rest].flatMap(d => d.hits.map(h => h.document))
     // Viales/muestras de 1–3 ml ("Creed Love in White 1.7ml" a USD 8): no son producto de reventa.
     .filter(x => { const ml = plNormalizeCore(x.nome_site_es || '').ml; return !(ml !== null && ml < 5); })
     .map(x => ({
       code: String(x.produto_id || x.id), name: String(x.nome_site_es || x.nome_site_br || '').replace(/\s+/g, ' ').trim(),
-      price: Number(x.preco_promocional > 0 ? x.preco_promocional : x.preco_base), site: x.fabricante_site_es || x.fabricante_site_br
+      price: Number(x.preco_promocional > 0 ? x.preco_promocional : x.preco_base), site: x.fabricante_site_es || x.fabricante_site_br,
+      ...(typeof x.img_capa_webp === 'string' && x.img_capa_webp.startsWith('https://') ? { img: x.img_capa_webp } :
+        typeof x.img_capa_jpg === 'string' && x.img_capa_jpg.startsWith('https://') ? { img: x.img_capa_jpg } : {})
     }));
 }
 
@@ -10444,40 +10460,6 @@ async function plFetchLgRows(progress) {
       site: x.brand || plSiteBrandFromName(plCleanLgName(x.name)), siteCat: x.sub2 === 'Arabe' ? 'arabe' : '',
       ...(typeof x.img === 'string' && x.img.startsWith('https://') ? { img: x.img } : {})
     }));
-}
-
-// Mobile Zone (mobilezone.com.py, card 17): tienda de tecnología con API pública y CORS abierto. La categoría 219
-// "Perfume" no aparece en el menú del sitio pero sí en la API (~860 productos, una sola request). Subcategorías
-// 26310 Árabe y 59030 Nicho como siteCat. Mezcla body splash, lociones y "Colonia" de Victoria's Secret (250 ml,
-// son splash): se sacan por la primera palabra.
-const MOBILEZONE_API = 'https://products-api-dns.mobilezone.com.py/api/products';
-const MOBILEZONE_SUBCATS = { 26310: 'arabe', 59030: 'nicho' };
-const MOBILEZONE_NOT_PERFUME_RE = /^(SPLASH|BODY|MIST|LOCION|LOTION|CREMA|COLONIA|ACONDICIONADOR|PORTA|VELA)\b|\bPARA CABELLO\b/;
-
-async function plFetchMobileZoneRows(progress) {
-  const all = async cat => {
-    const out = [];
-    for (let offset = 0; offset < 5000; offset += 1000) {
-      const d = await plFetchJson(`${MOBILEZONE_API}?id_category=${cat}&offset=${offset}&limit=1000`);
-      out.push(...(d.products || []));
-      if (out.length >= (d.count || 0) || !(d.products || []).length) break;
-    }
-    return out;
-  };
-  const products = await all(219);
-  progress(products.length);
-  const subOf = {};
-  for (const [id, cat] of Object.entries(MOBILEZONE_SUBCATS)) (await all(id)).forEach(x => { subOf[x.id_product] = cat; });
-  return products.filter(x => x.stock > 0).map(x => {
-    const promo = Number(Array.isArray(x.promotionalPrice) && x.promotionalPrice[0] && x.promotionalPrice[0].price);
-    return {
-      code: String(x.internal_id || x.id_product),
-      name: plCleanMadridName(String(x.name_py || '')).replace(/^SET\b/, 'KIT'),
-      price: promo > 0 ? promo : Number(x.price),
-      site: (x.productHasBrands && x.productHasBrands[0] && x.productHasBrands[0].name_py) || '',
-      siteCat: subOf[x.id_product] || ''
-    };
-  }).filter(x => !MOBILEZONE_NOT_PERFUME_RE.test(x.name));
 }
 
 // Intershop Importados (intershop.com.py, card 24): listado HTML vía Worker (/intershop, sin CORS), 120 por página
@@ -10852,7 +10834,6 @@ const PL_SITE_IMPORTS = {
   star:      { label: 'Star Company', btn: 'pl-star-btn', fetchRows: plFetchStarCompanyRows },
   multipass: { label: 'Multipass', btn: 'pl-multipass-btn', fetchRows: plFetchMultipassRows },
   lg:        { label: 'LG Importados', btn: 'pl-lg-btn', fetchRows: plFetchLgRows },
-  mobilezone: { label: 'Mobile Zone', btn: 'pl-mobilezone-btn', fetchRows: plFetchMobileZoneRows },
   intershop: { label: 'Intershop', btn: 'pl-intershop-btn', fetchRows: plFetchIntershopRows },
   asm:       { label: 'ASM Importados', btn: 'pl-asm-btn', fetchRows: plFetchAsmRows }
 };
