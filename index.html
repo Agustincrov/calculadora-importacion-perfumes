@@ -786,14 +786,6 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           Traer catálogo Star Company
         </button>
-        <button class="btn btn-outline pl-perfume-only" id="pl-multipass-btn" onclick="importSiteCatalog('multipass')" title="Trae los perfumes con stock de multipass.com.py (precio US$ del sitio). Si ya estaba cargado, lo reemplaza.">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          Traer catálogo Multipass
-        </button>
-        <button class="btn btn-outline pl-perfume-only" id="pl-lg-btn" onclick="importSiteCatalog('lg')" title="Trae los perfumes con stock de lgimportados.com (precio US$ del sitio, promocional si tiene; sin infantiles ni fraccionados). Si ya estaba cargado, lo reemplaza.">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          Traer catálogo LG Importados
-        </button>
         <button class="btn btn-outline pl-perfume-only" id="pl-intershop-btn" onclick="importSiteCatalog('intershop')" title="Trae los perfumes disponibles de intershop.com.py (precio US$ del sitio). Si ya estaba cargado, lo reemplaza.">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           Traer catálogo Intershop
@@ -809,7 +801,7 @@
             onchange="setAsmRate(this.value)" />
           <span class="col-tip" data-tip="Cotización con la que ASM pasa sus precios de US$ a guaraníes. Vacío: se usa la que publica la tienda al traer el catálogo. Si cargás un valor, se usa ese."></span>
         </label>
-        <button class="btn btn-outline pl-perfume-only" id="pl-all-sites-btn" onclick="importAllSiteCatalogs()" title="Trae Ponto Com, Elegancia, Atacado Connect, Genove, Star Company, Multipass, LG Importados, Intershop y ASM Importados uno detrás del otro (un par de minutos) y avisa al final. Macedonia y Madrid Center se cargan aparte con su archivo.">
+        <button class="btn btn-outline pl-perfume-only" id="pl-all-sites-btn" onclick="importAllSiteCatalogs()" title="Trae Ponto Com, Elegancia, Atacado Connect, Genove, Star Company, Intershop y ASM Importados uno detrás del otro (un par de minutos) y avisa al final. Macedonia y Madrid Center se cargan aparte con su archivo.">
           Traer todos
         </button>
         <label class="pl-perfume-only" style="display:inline-flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);">
@@ -9593,7 +9585,7 @@ function plKbPickImage(it) {
 }
 
 // Fotos de perfumes: las candidatas propias se conservan aparte de las compartidas por familia.
-const PL_PF_IMG_PRIORITY = ['macedonia', 'genove', 'madridcenter', 'elegancia', 'multipass', 'star', 'pontocom', 'intershop', 'lg', 'asm'];
+const PL_PF_IMG_PRIORITY = ['macedonia', 'genove', 'madridcenter', 'elegancia', 'star', 'pontocom', 'intershop', 'asm'];
 const plPfRowImages = new WeakMap();
 let plPfImgOverrides = {};
 try {
@@ -10865,21 +10857,7 @@ async function plFetchGenoveRows(progress) {
   }));
 }
 
-// Multipass (multipass.com.py, card 17): PrestaShop sin CORS, vía Worker (/multipass), 36 por página. Lista también
-// los agotados (available: false). No informa la marca: sale del nombre.
-// "PERF LINN  Y. WILD…", "TESTER PERFUME J.P.G. CLASSIQUE…", "Perfume Al Haramain Olaf Eau de Parfum Unissex 100ML"
-// Abreviaturas y typos de la tienda (2026-10-29). "SIG", "JGA", "AS", "IP" son prefijos internos sin sentido.
-const MULTIPASS_NAME_FIXES = [
-  [/^(TESTER |KIT )?(?:PERUMEF |PERFUME )?(?:SIG|JGA|AS|IP) /, '$1'],
-  [/\bP\.\s?R\.?(?= )/g, 'PACO RABANNE'], [/\bC\.\s?H\.(?= )/g, 'CAROLINA HERRERA'], [/\bA\.\s?B\.(?= )/g, 'ANTONIO BANDERAS'],
-  [/\bV\.\s?R\.(?= )/g, 'VIKTOR & ROLF'], [/\bATONIO\b/g, 'ANTONIO'], [/\bLATAFFA\b/g, 'LATTAFA'], [/\bJENIFER\b/g, 'JENNIFER'],
-  [/^(TESTER |KIT )?JENNIFER (?!LOPEZ)/, '$1JENNIFER LOPEZ '], [/^(TESTER |KIT )?HARAMAIN\b/, '$1AL HARAMAIN'],
-  [/^(TESTER |KIT )?LAVIN\b/, '$1LANVIN'], [/\bLINN Y\./g, 'LINN YOUNG'], [/\bROCCO BARROCO\b/g, 'ROCCOBAROCCO'],
-  [/\bCOLLETION\b/g, 'COLLECTION'], [/^(TESTER |KIT )?FACONABLE\b/, '$1FACONNABLE'], [/^(TESTER |KIT )?GUY DRAKKAR\b/, '$1DRAKKAR'],
-  [/\bDOLCE GABBANA\b/g, 'DOLCE & GABBANA'], [/\bABERCROMBIE&FITCH\b/g, 'ABERCROMBIE & FITCH'],
-  [/(\dML) \d{3,}$/, '$1'] // código interno pegado al final: "… EDP 100ML 373"
-];
-// Líneas o marcas que Multipass, LG y Madrid Center escriben sin la casa (o con una marca que no se detecta). Se suman a
+// Líneas o marcas que Madrid Center, Intershop y ASM escriben sin la casa (o con una marca que no se detecta). Se suman a
 // MACEDONIA_PREFIX_BRANDS, con el mismo criterio: solo al principio del nombre (sin TESTER/KIT). Las de 2026-10-29
 // marcadas con (G) se confirmaron buscando el producto. Las que dan una marca excluida (Omerta, Linn Young) lo dejan afuera.
 const PL_SITE_PREFIX_BRANDS = [
@@ -10898,46 +10876,7 @@ const PL_SITE_PREFIX_BRANDS = [
   [/^KUNOOZ\b/, 'Kunooz']               // (G) Kunooz (Zoghbi Parfums)
 ];
 
-// "PERF LINN  Y. WILD…", "TESTER PERFUME J.P.G. CLASSIQUE…", "Perfume Al Haramain Olaf Eau de Parfum Unissex 100ML"
-function plCleanMultipassName(raw) {
-  let n = plStripAccents(String(raw)).toUpperCase().replace(/[’´`]/g, "'").replace(/\s+/g, ' ').trim()
-    .replace(/^((?:TESTER|KIT) )?(?:PERFUMR|PERF) /, '$1PERFUME ');
-  n = plCleanPontocomName(n).replace(/\bFEMENINO\b/g, 'FEM');
-  for (const [re, to] of MULTIPASS_NAME_FIXES) n = n.replace(re, to);
-  return n.replace(/\s+/g, ' ').trim();
-}
-
-async function plFetchMultipassRows(progress) {
-  const page = p => plFetchJson(`${WORKER}/multipass?page=${p}`);
-  const first = await page(1);
-  progress(first.items.length);
-  const last = Math.min(Math.ceil((first.total || first.items.length) / 36), 60);
-  const rest = await plMapLimit(Array.from({ length: Math.max(0, last - 1) }, (_, i) => i + 2), 4, async p => {
-    const d = await page(p);
-    progress(d.items.length);
-    return d;
-  });
-  const rows = [first, ...rest].flatMap(d => d.items);
-  if (first.total && rows.length < first.total * 0.95) throw new Error(`llegaron ${rows.length} de ${first.total} productos`);
-  return rows.filter(x => x.available).map(x => {
-    const name = plCleanMultipassName(x.name);
-    return { code: x.code, name, price: x.price, site: plSiteBrandFromName(name) };
-  }).filter(x => !/^SPRAY\b/.test(x.name)); // "SPRAY CORPORAL …", "SPRAY KHAMRAH SPRAY 200ML": spray corporal
-}
-
-// LG Importados (lgimportados.com, card 17): API JSON del sitio vía Worker (/lgimportados, rechaza Origin ajeno),
-// 100 por página desde la 0. Trae marca (`brand`, vacía en ~10 %) y subcategorías: sub1 Feminino/Masculino/
-// Unissex/Kits/Infantil, sub2 = origen (Arabe/Europeu/Americano/Frances…). Lista también los sin stock.
-// "MAWWAL ARABIA EDEN SALAM 100ML EDP*", "GRANDEUR ELITE TRIBAL INTENSE MEM 100ML EDP 035907"
-function plCleanLgName(raw) {
-  return plStripAccents(String(raw)).toUpperCase().replace(/[’´`]/g, "'")
-    .replace(/\*/g, ' ').replace(/,/g, ' ')
-    .replace(/\bMEM\b/g, 'MEN')
-    .replace(/\s\d{5,}\s*$/, '') // código interno al final
-    .replace(/\s+/g, ' ').trim();
-}
-
-// Sin marca del sitio (Multipass, LG ~10 %, Madrid Center): la de PL_SITE_PREFIX_BRANDS / MACEDONIA_PREFIX_BRANDS, o las
+// Sin marca del sitio (Madrid Center, Intershop, ASM): la de PL_SITE_PREFIX_BRANDS / MACEDONIA_PREFIX_BRANDS, o las
 // primeras palabras si son una marca ya conocida por el código de sitios ("CARLOTTA …" → excluida, "ONLYOU COLLECTION …"
 // → Onlyou, "ISABELLE LA BELLE …"). Lo que no se encuentra queda sin marca (⚠ en la revisión).
 function plSiteBrandFromName(name) {
@@ -10952,28 +10891,6 @@ function plSiteBrandFromName(name) {
     if (cat) return cat;
   }
   return '';
-}
-
-async function plFetchLgRows(progress) {
-  const page = p => plFetchJson(`${WORKER}/lgimportados?page=${p}`);
-  const first = await page(0);
-  progress(first.items.length);
-  const pages = Math.min(first.pages || 1, 80);
-  const rest = await plMapLimit(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => i + 1), 4, async p => {
-    const d = await page(p);
-    progress(d.items.length);
-    return d;
-  });
-  const rows = [first, ...rest].flatMap(d => d.items);
-  if (first.total && rows.length < first.total * 0.95) throw new Error(`llegaron ${rows.length} de ${first.total} productos`);
-  return rows
-    // fraccionado = frasco abierto; "TUBETE …" = tubo de 35 ml a US$ 4,5; "B917-3", "MY057", "ZMA9898-185" = código de imitación
-    .filter(x => x.stock && x.sub1 !== 'Infantil' && !/FRACCIONADO|^TUBETE\b|\b(B\d{3,4}(-\d+)?|MY\d{3}|ZMA\d+(-\d+)?)\b/i.test(x.name))
-    .map(x => ({
-      code: x.code, name: plCleanLgName(x.name), price: Math.round(x.price * 100) / 100,
-      site: x.brand || plSiteBrandFromName(plCleanLgName(x.name)), siteCat: x.sub2 === 'Arabe' ? 'arabe' : '',
-      ...(typeof x.img === 'string' && x.img.startsWith('https://') ? { img: x.img } : {})
-    }));
 }
 
 // Intershop Importados (intershop.com.py, card 24): listado HTML vía Worker (/intershop, sin CORS), 120 por página
@@ -11346,8 +11263,6 @@ const PL_SITE_IMPORTS = {
   atacado:   { label: 'Atacado Connect', btn: 'pl-atacado-btn', fetchRows: plFetchAtacadoRows },
   genove:    { label: 'Genove', btn: 'pl-genove-btn', fetchRows: plFetchGenoveRows },
   star:      { label: 'Star Company', btn: 'pl-star-btn', fetchRows: plFetchStarCompanyRows },
-  multipass: { label: 'Multipass', btn: 'pl-multipass-btn', fetchRows: plFetchMultipassRows },
-  lg:        { label: 'LG Importados', btn: 'pl-lg-btn', fetchRows: plFetchLgRows },
   intershop: { label: 'Intershop', btn: 'pl-intershop-btn', fetchRows: plFetchIntershopRows },
   asm:       { label: 'ASM Importados', btn: 'pl-asm-btn', fetchRows: plFetchAsmRows }
 };
