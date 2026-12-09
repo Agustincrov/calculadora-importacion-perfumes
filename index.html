@@ -11436,6 +11436,10 @@ function renderPlSourceTags() {
 const plLineResults = {};
 
 function setPlLine(line) {
+  if (plPublishBusy) {
+    document.getElementById('pl-publish-result').textContent = 'Esperá a que termine la publicación para cambiar de línea.';
+    return;
+  }
   if (!PL_LINES[line] || line === plLine) return;
   plLineResults[plLine] = { items: plItems, fuzzy: plFuzzyPairs, priceReviews: plPriceReviews, autoExcluded: plAutoExcluded, showExcluded: plShowExcluded };
   plLine = line;
@@ -11893,6 +11897,10 @@ function renderPlSharedConfigPreview() {
 
 // ── Generate pipeline ──
 function generatePriceList() {
+  if (plPublishBusy) {
+    document.getElementById('pl-publish-result').textContent = 'Esperá a que termine la publicación para volver a generar.';
+    return;
+  }
   const all = [];
   // La marca se vuelve a detectar acá (no solo al importar): así las marcas y alias agregados
   // después también aplican a listas ya cargadas. Si no se detecta nada, queda la marca que vino
@@ -16252,29 +16260,58 @@ const PL_PUBLISH_TARGETS = {
 };
 function plPublishTarget() { return PL_PUBLISH_TARGETS[plLine] || null; }
 
+let plPublishBusy = false;
+function plValidatePublishList(line, startItems, downloading, initial = false) {
+  const validLine = plPublishableItems().every(it => (it.line === 'kbeauty' ? 'kbeauty' : 'perfumes') === line);
+  if (plLine === line && plItems === startItems && validLine) return true;
+  const statusEl = document.getElementById('pl-publish-result');
+  const action = downloading ? 'descargó' : 'publicó';
+  statusEl.textContent = initial
+    ? `✗ No se ${action}: la lista generada no es de esta línea. Volvé a tocar Generar.`
+    : `✗ No se ${action}: la lista cambió mientras se preparaban las fotos. Volvé a tocar ${downloading ? 'Descargar' : 'Publicar'}.`;
+  statusEl.style.color = 'var(--danger)';
+  return false;
+}
+
 async function exportPlSearchablePage() {
+  if (plPublishBusy) return;
+  const line = plLine;
+  const startItems = plItems;
   const t = plPublishTarget();
   if (!t) return;
-  let photos, items;
+  if (!plValidatePublishList(line, startItems, true, true)) return;
+  if (!t.build()) { alert('No hay productos para exportar.'); return; }
+  plPublishBusy = true;
+  ['pl-line-perfumes', 'pl-line-kbeauty'].forEach(id => { document.getElementById(id).disabled = true; });
   const statusEl = document.getElementById('pl-publish-result');
-  if (t.target === 'silkface' || t.target === 'catalogo') {
-    items = plPublishableItems();
-    if (getPublishSecret()) {
-      photos = await plKbPreparePhotos(items, (n, total) => { statusEl.textContent = `Preparando fotos ${n} de ${total}…`; });
-      statusEl.textContent = 'Página descargada' + plKbPhotoSummary(photos, items);
-    } else statusEl.textContent = 'Página descargada sin fotos: configurá la clave de publicación para prepararlas.';
-    statusEl.style.color = '';
-  }
-  const html = t.build(photos?.keys);
-  if (!html) { alert('No hay productos para exportar.'); return; }
+  try {
+    let photos, items;
+    if (t.target === 'silkface' || t.target === 'catalogo') {
+      items = plPublishableItems();
+      if (getPublishSecret()) {
+        photos = await plKbPreparePhotos(items, (n, total) => { statusEl.textContent = `Preparando fotos ${n} de ${total}…`; });
+        statusEl.textContent = 'Página descargada' + plKbPhotoSummary(photos, items);
+      } else statusEl.textContent = 'Página descargada sin fotos: configurá la clave de publicación para prepararlas.';
+      statusEl.style.color = '';
+    }
+    if (!plValidatePublishList(line, startItems, true)) return;
+    const html = t.build(photos?.keys);
+    if (!html) { alert('No hay productos para exportar.'); return; }
 
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href     = url;
-  a.download = t.file; // nombre fijo a propósito: reemplaza el mismo archivo en el repo cada vez
-  a.click();
-  URL.revokeObjectURL(url);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = t.file; // nombre fijo a propósito: reemplaza el mismo archivo en el repo cada vez
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    statusEl.textContent = `✗ No se pudo descargar: ${e.message}`;
+    statusEl.style.color = 'var(--danger)';
+  } finally {
+    plPublishBusy = false;
+    ['pl-line-perfumes', 'pl-line-kbeauty'].forEach(id => { document.getElementById(id).disabled = false; });
+  }
 }
 
 // ── Publicación automática (vía Cloudflare Worker → GitHub) ──
@@ -16306,8 +16343,12 @@ function renderPublishSecretStatus() {
 }
 
 async function publishCatalogAuto() {
+  if (plPublishBusy) return;
+  const line = plLine;
+  const startItems = plItems;
   const t = plPublishTarget();
   if (!t) return;
+  if (!plValidatePublishList(line, startItems, false, true)) return;
   let html = t.build();
   if (!html) { alert('No hay productos para exportar.'); return; }
 
@@ -16317,6 +16358,8 @@ async function publishCatalogAuto() {
     return;
   }
 
+  plPublishBusy = true;
+  ['pl-line-perfumes', 'pl-line-kbeauty'].forEach(id => { document.getElementById(id).disabled = true; });
   const btn = document.getElementById('pl-publish-btn');
   const statusEl = document.getElementById('pl-publish-result');
   const origLabel = btn.innerHTML;
@@ -16342,6 +16385,7 @@ async function publishCatalogAuto() {
     if (t.target === 'silkface' || t.target === 'catalogo') {
       photoItems = plPublishableItems();
       photos = await plKbPreparePhotos(photoItems, (n, total) => { statusEl.textContent = `Preparando fotos ${n} de ${total}…`; });
+      if (!plValidatePublishList(line, startItems, false)) return;
       html = t.build(photos.keys);
     }
     const prices = plPriceManifest(t.target);
@@ -16351,6 +16395,7 @@ async function publishCatalogAuto() {
       const rows = dataMatch && JSON.parse(dataMatch[1]);
       rowsMatch = Array.isArray(rows) && rows.length === prices.items.length;
     } catch (e) { /* sin DATA válido, se publica sin manifiesto */ }
+    if (!plValidatePublishList(line, startItems, false)) return;
     const resp = await fetch(`${WORKER}/publish-catalog`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Publish-Secret': secret },
@@ -16366,6 +16411,8 @@ async function publishCatalogAuto() {
     statusEl.textContent = `✗ No se pudo publicar: ${e.message}`;
     statusEl.style.color = 'var(--danger)';
   } finally {
+    plPublishBusy = false;
+    ['pl-line-perfumes', 'pl-line-kbeauty'].forEach(id => { document.getElementById(id).disabled = false; });
     btn.disabled = false;
     btn.innerHTML = origLabel;
   }
