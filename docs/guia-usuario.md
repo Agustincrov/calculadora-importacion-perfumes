@@ -200,6 +200,8 @@ La tabla muestra cada producto con su marca, proveedor (🔗 si está en varios)
 
 Al publicar o descargar cualquiera de las dos listas con la clave configurada, se preparan solo las fotos nuevas y aparece **Preparando fotos…**. La primera carga grande de perfumes tardó aproximadamente 4 fotos por segundo. El resultado informa cuántas tienen foto y, si corresponde, las fotos sin preparar: se reintentan la próxima vez. También avisa si se agotó el cupo. Las marcas apagadas y los productos excluidos no preparan ni gastan fotos. Si descargás sin clave, la página sale sin fotos y la app lo avisa.
 
+Mientras se publica o se descarga no se puede cambiar entre Perfumes y Cosmética coreana ni volver a Generar; si la lista cambia en el medio, no se publica nada y la app pide volver a tocar el botón.
+
 En el catálogo, tus clientes pueden:
 
 - **Buscar** con palabras en cualquier orden y sin acentos ("dior sauvage", "khamrah 100ml", "jpg"). Si escriben mal una letra, la página corrige ("aqua di gio" → Acqua di Gio). Si no hay resultados, les ofrece consultarte por WhatsApp.
