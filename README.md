@@ -23,6 +23,7 @@ Importo fetches all rates automatically and computes every number in real time a
 - Refreshes on load and on demand; can be overridden by hand
 
 **Cost calculation (per product)**
+- Search Compras Paraguai from the calculator: per-store offers with the selling price already computed, one click to add the row
 - Phase 1: product price in USDT × USDT/ARS rate
 - Phase 2: shipper commission (in USDT) + a flat shipping fee per product (configurable, charged to the client regardless of real shipping cost) + a USDT transfer fee (charged once per real transfer — rows tagged with the same "order" name share one — and split across the units)
 - Selling price computed from cost + target margin (margin, not markup), rounded up to a configurable step shared with the published price list
