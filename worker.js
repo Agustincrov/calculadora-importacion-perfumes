@@ -1,7 +1,7 @@
 // Cloudflare Worker — comparapi-proxy
 // Handles: USDT/ARS (dolarapi.com "cripto" = precio de Binance P2P), catálogos de perfumes de
 // Ponto Com (pontocom.com) y Star Company (starcompany-py.com), scraping del listado paginado, cosmética coreana (Bigs,
-// Shopping China, Ponto Com, Flash Importados, Star Company e Intershop), perfumes de Intershop y publicación de docs/catalogo.html en GitHub
+// Shopping China, Ponto Com, Flash Importados, Star Company e Intershop), perfumes de Intershop, Compras Paraguai y publicación de docs/catalogo.html en GitHub
 // (/publish-catalog). Macedonia no pasa por acá: su hosting (SiteGround) le responde con un captcha a todo
 // pedido que sale de Cloudflare; el catálogo se baja desde el navegador (ver index.html). Se paga solo en USDT: las rutas de PIX, comparapix, blue y oficial
 // se sacaron el 2026-10-10.
@@ -51,6 +51,8 @@ async function handle(req, env) {
     if (path === '/flash') return await fetchFlashPage(Number(new URL(req.url).searchParams.get('page')));
     if (path === '/intershop') return await fetchIntershopPage(new URL(req.url).searchParams);
     if (path === '/asm' && req.method === 'GET') return await fetchAsmPage(new URL(req.url).searchParams);
+    if (path === '/cp/buscar' && req.method === 'GET') return await cpSearch(new URL(req.url).searchParams);
+    if (path === '/cp/ofertas' && req.method === 'GET') return await cpOffers(new URL(req.url).searchParams);
     if (path === '/publish-catalog' && req.method === 'POST') return await handlePublishCatalog(req, env);
     if (path === '/reprice' && req.method === 'POST') return await handleReprice(req, env);
     // La app lo consulta antes de publicar una lista que no sea el catálogo: un Worker viejo no la conoce.
@@ -63,6 +65,113 @@ async function handle(req, env) {
 
 function jsonResp(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: CORS });
+}
+
+// ── Compras Paraguai ──
+function cpFormatError() {
+  return new Error('comprasparaguai: formato desconocido');
+}
+
+function cpPrice(html) {
+  const amount = kbeautyHtmlText(html).match(/US\$\s*([\d.]+,\d{2})\b/);
+  return amount ? Number(amount[1].replace(/\./g, '').replace(',', '.')) : null;
+}
+
+function cpStore(card) {
+  const link = card.match(/<a\b[^>]*\bhref=["']\/lojas\/([a-z0-9-]+)\/["'][^>]*>([\s\S]*?)<\/a>/i);
+  const alt = link?.[2].match(/<img\b[^>]*\balt=["']([^"']*)["']/i)?.[1];
+  return { store: alt === undefined ? null : kbeautyHtmlText(alt), storeSlug: link?.[1] || null };
+}
+
+function cpParseSearch(html) {
+  const cards = kbeautyHtmlBlocks(html, 'promocao-produtos-item');
+  if (!cards.length) {
+    if (/Nenhum resultado/i.test(kbeautyHtmlText(html))) return { pages: 1, items: [] };
+    throw cpFormatError();
+  }
+  const items = cards.map(card => {
+    const title = kbeautyHtmlBlocks(card, 'promocao-item-nome')[0] || '';
+    const link = title.match(/<a\b(?=[^>]*\bclass=["'][^"']*\btruncate\b[^"']*["'])[^>]*\bhref=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+    const path = link ? decodeEntities(link[1]) : '';
+    if (!/^\/[a-z0-9-]+_{1,2}\d+\/$/.test(path)) return null;
+    const grouped = /^\/[a-z0-9-]+_\d+\/$/.test(path);
+    const name = kbeautyHtmlText(link[2]);
+    const count = kbeautyHtmlText(card).match(/\b(\d+)\s+OFERTAS?\b/i);
+    if (!name || (grouped && !count)) return null;
+    const price = kbeautyHtmlBlocks(card, grouped ? 'price-model' : 'preco-dolar')[0] || '';
+    return { name, path, grouped, offers: grouped ? Number(count[1]) : 1,
+      priceUsd: cpPrice(price), store: grouped ? null : cpStore(card).store };
+  }).filter(item => item !== null);
+  if (!items.length) throw cpFormatError();
+  const pagination = kbeautyHtmlBlocks(html, 'pagination')[0] || '';
+  const linkedPages = [...decodeEntities(pagination).matchAll(/[?&]page=(\d+)/g)].map(m => Number(m[1]));
+  const currentPages = [...pagination.matchAll(/<(?:span|a)\b[^>]*>\s*(\d+)\s*<\//gi)].map(m => Number(m[1]));
+  return { pages: Math.max(1, ...linkedPages, ...currentPages), items };
+}
+
+function cpParseOffers(html) {
+  const section = kbeautyHtmlBlocks(html, 'container-card-produtos-categ-lojas-column')[0];
+  if (!section) throw cpFormatError();
+  const name = kbeautyHtmlText(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]);
+  const cards = kbeautyHtmlBlocks(section.split(/HISTÓRICO DE PREÇOS/i)[0], 'promocao-produtos-item');
+  if (!name || !cards.length) throw cpFormatError();
+  const offers = cards.map(card => {
+    const { store, storeSlug } = cpStore(card);
+    if (!store || !storeSlug) return null;
+    const price = [...card.matchAll(/<strong\b[^>]*>([\s\S]*?)<\/strong>/gi)]
+      .map(m => cpPrice(m[1])).find(p => p !== null) ?? null;
+    if (price === null) return null;
+    const codeBlock = kbeautyHtmlBlocks(card, 'promocao-item-caracteristicas')[0] || '';
+    const code = kbeautyHtmlText(codeBlock).match(/Código:\s*(.+)/i)?.[1] || null;
+    const product = card.match(/'product'\s*:\s*'((?:\\.|[^'\\])*)'/)?.[1];
+    const productName = product === undefined ? null : decodeEntities(product
+      .replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\(['"\\/])/g, '$1')).replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    return { store, storeSlug, priceUsd: price, code, productName,
+      ecommerce: /Compra no e-commerce da loja/i.test(card) };
+  }).filter(offer => offer !== null);
+  if (!offers.length) throw cpFormatError();
+  return { name, offers };
+}
+
+async function cpFetch(url, parse, context) {
+  const signal = AbortSignal.timeout(10000);
+  try {
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml',
+      },
+      cf: { cacheTtl: 600, cacheEverything: true },
+      signal,
+    });
+    if (!response.ok) return jsonResp({ error: `comprasparaguai respondió ${response.status}` }, 502);
+    return jsonResp({ ...context, ...parse(await response.text()) });
+  } catch (error) {
+    if (signal.aborted || error.name === 'TimeoutError') {
+      return jsonResp({ error: 'comprasparaguai timeout' }, 504);
+    }
+    return jsonResp({ error: error.message === 'comprasparaguai: formato desconocido'
+      ? error.message : 'comprasparaguai: error de red' }, 502);
+  }
+}
+
+async function cpSearch(params) {
+  const q = (params.get('q') || '').trim();
+  if (q.length < 2 || q.length > 80) return jsonResp({ error: 'q inválida' }, 400);
+  const rawPage = params.get('page');
+  const page = rawPage === null ? 1 : Number(rawPage);
+  if ((rawPage !== null && !/^\d+$/.test(rawPage)) || !Number.isInteger(page) || page < 1 || page > 20) {
+    return jsonResp({ error: 'page inválida' }, 400);
+  }
+  const url = `https://www.comprasparaguai.com.br/busca/?q=${encodeURIComponent(q)}${page > 1 ? `&page=${page}` : ''}`;
+  return cpFetch(url, cpParseSearch, { q, page });
+}
+
+async function cpOffers(params) {
+  const path = params.get('path') || '';
+  if (!/^\/[a-z0-9-]+_\d+\/$/.test(path)) return jsonResp({ error: 'path inválido' }, 400);
+  return cpFetch('https://www.comprasparaguai.com.br' + path, cpParseOffers, { path });
 }
 
 // ── USDT/ARS — via dolarapi.com "dólar cripto" ────────────────────
