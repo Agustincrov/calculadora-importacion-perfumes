@@ -23,6 +23,7 @@ Importo fetches all rates automatically and computes every number in real time a
 - Refreshes on load and on demand; can be overridden by hand
 
 **Cost calculation (per product)**
+- Store optimizer: for perfumes added from Compras Paraguai, shows the cheapest plans with 1, 2 or 3 stores (transfer fee included) and applies the chosen one
 - Search Compras Paraguai from the calculator: per-store offers with the selling price already computed, one click to add the row
 - Phase 1: product price in USDT × USDT/ARS rate
 - Phase 2: shipper commission (in USDT) + a flat shipping fee per product (configurable, charged to the client regardless of real shipping cost) + a USDT transfer fee (charged once per real transfer — rows tagged with the same "order" name share one — and split across the units)

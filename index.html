@@ -185,6 +185,20 @@
     .cp-panel a { color: var(--accent); }
     .cp-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+    .cp-opt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .cp-opt-toolbar .cp-heading { margin: 0; margin-right: auto; }
+    .cp-opt-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 12px; margin: 12px 0 20px; }
+    .cp-opt-plan { padding: 14px; border: 1px solid var(--border); border-radius: 6px; }
+    .cp-opt-best { border-color: var(--success); }
+    .cp-opt-plan p { margin: 8px 0; }
+    .cp-opt-plan ul { margin: 10px 0; padding-left: 20px; font-size: .85rem; }
+    .cp-opt-plan li { margin: 6px 0; }
+    .cp-opt-plan button { margin-top: 8px; }
+    .cp-opt-warning { color: var(--warn); }
+    .cp-opt-table { margin-top: 12px; }
+    .cp-opt-table th:first-child { min-width: 150px; }
+    .cp-opt-more { margin-top: 10px; }
+
     /* ── Products ── */
     .products-header {
       display: flex; align-items: center; justify-content: space-between;
@@ -473,7 +487,7 @@
           <label>Comisión/producto <span class="pill pill-p2">FASE 2</span></label>
           <div class="rate-input-wrap">
             <span class="prefix">USD</span>
-            <input type="number" id="r-comision" value="5" step="0.5" style="padding-left:38px" />
+            <input type="number" id="r-comision" value="4" step="0.5" style="padding-left:38px" />
           </div>
         </div>
 
@@ -493,7 +507,7 @@
           </label>
           <div class="rate-input-wrap">
             <span class="prefix">$</span>
-            <input type="number" id="r-envio-fijo" value="5000" step="500" />
+            <input type="number" id="r-envio-fijo" value="10000" step="500" />
           </div>
         </div>
 
@@ -504,7 +518,7 @@
           </label>
           <div class="rate-input-wrap">
             <span class="prefix">USDT</span>
-            <input type="number" id="r-usdt-fee" value="1.5" step="0.5" style="padding-left:44px" />
+            <input type="number" id="r-usdt-fee" value="2" step="0.5" style="padding-left:44px" />
           </div>
         </div>
 
@@ -554,6 +568,7 @@
           Importar catálogo
         </button>
         <button id="cp-toggle" class="btn btn-outline" onclick="cpToggle()" aria-expanded="false" aria-controls="cp-panel">Buscar en Compras Paraguai</button>
+        <button id="cp-opt-toggle" class="btn btn-outline" type="button" onclick="cpOptOpen()" aria-expanded="false" aria-controls="cp-opt-panel">Optimizar tiendas</button>
         <input type="file" id="catalog-file" accept=".xls,.xlsx,.pdf" multiple style="display:none"
           onchange="importPlExcel(this.files, 'perfumes'); this.value=''" />
         <div id="catalog-tags" class="catalog-tags"></div>
@@ -583,6 +598,16 @@
       <p id="cp-status" class="cp-status" role="status" aria-live="polite"></p>
       <div id="cp-results" class="cp-results"></div>
       <div id="cp-offers" class="cp-offers"></div>
+    </div>
+
+    <div id="cp-opt-panel" class="cp-panel" hidden>
+      <div class="cp-opt-toolbar">
+        <h3 class="cp-heading">Optimizar tiendas</h3>
+        <button id="cp-opt-recalculate" class="btn btn-outline" type="button" onclick="cpOptCalculate()">Volver a calcular</button>
+        <button class="btn btn-outline" type="button" onclick="cpOptClose()" aria-label="Cerrar optimizador de tiendas">Cerrar</button>
+      </div>
+      <p id="cp-opt-status" class="cp-status" role="status" aria-live="polite"></p>
+      <div id="cp-opt-results"></div>
     </div>
 
     <div class="lists-tabs">
@@ -1248,6 +1273,7 @@ function onNameInput(rowId, value) {
   const row = rows.find(r => r.id === rowId);
   if (!row) return;
   row.name = value;
+  row.cp = null;
 
   const cat = getCalcCatalog();
   if (cat.length > 0) {
@@ -1312,6 +1338,7 @@ function selectAcItem(rowId, idx) {
   const row = rows.find(r => r.id === rowId);
   if (row) {
     row.name = item.name;
+    row.cp = null;
     row.price = item.priceUsd;
     // Mismo criterio que el botón "+ Calculadora" del generador (addRowFromProduct): el margen
     // lo define el tramo según costo original, no el default de 30%. Pisa también un override
@@ -1345,16 +1372,95 @@ function cpEsc(value) {
   return esc(String(value ?? '').replace(/&/g, '&amp;')).replace(/>/g, '&gt;').replace(/'/g, '&#39;');
 }
 
+// cp-optimize:start
 function cpNorm(value) {
-  return plStripAccents(String(value ?? '').toLowerCase()).replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+  return String(value ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 }
 
-function cpExistingPedido(store) {
-  const normalized = cpNorm(store);
-  return rows.filter(rowHasProduct).find(row => {
-    const pedido = cpNorm(row.pedido);
-    return pedido && (normalized === pedido || normalized.startsWith(pedido + ' '));
+function cpStoreMatchesPedido(store, pedido) {
+  const name = cpNorm(store), existing = cpNorm(pedido);
+  return !!existing && (name === existing || name.startsWith(existing + ' '));
+}
+
+function cpOptimize({ items, fixedPedidos = [], fee = 0 }) {
+  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const storeNames = new Map();
+  const prices = items.map(item => {
+    const byStore = new Map();
+    (item.offers || []).forEach(offer => {
+      const store = cpNorm(offer?.store);
+      if (!store || typeof offer.store !== 'string' || !Number.isFinite(offer.priceUsd) || offer.priceUsd <= 0) return;
+      const name = offer.store.trim();
+      if (!storeNames.has(store) || compare(name, storeNames.get(store)) < 0) storeNames.set(store, name);
+      byStore.set(store, Math.min(byStore.get(store) ?? Infinity, offer.priceUsd));
+    });
+    return byStore;
   });
+  const storeKeys = [...storeNames.keys()].sort(compare);
+  const totals = assignments => {
+    const pedidos = new Set(fixedPedidos.map(cpNorm).filter(Boolean));
+    assignments.forEach((assignment, i) => {
+      if (!assignment.store && cpNorm(items[i].currentPedido)) pedidos.add(cpNorm(items[i].currentPedido));
+    });
+    const assignedStores = new Set(assignments.filter(a => a.store).map(a => cpNorm(a.store)));
+    const transfers = Math.max(1, pedidos.size + [...assignedStores].filter(store =>
+      ![...pedidos].some(pedido => cpStoreMatchesPedido(store, pedido))).length);
+    const cost = assignments.reduce((sum, assignment, i) => sum + assignment.priceUsd * items[i].qty, 0);
+    return { cost, transfers, total: cost + fee * transfers };
+  };
+  const unassigned = () => items.map(item => ({ key: item.key, store: null, priceUsd: item.currentPriceUsd }));
+  const current = totals(unassigned());
+  const stores = storeKeys.map(store => {
+    const values = prices.map(byStore => byStore.get(store) ?? null);
+    return { store: storeNames.get(store), prices: values, count: values.filter(p => p !== null).length,
+      sum: values.reduce((sum, price, i) => sum + (price ?? 0) * items[i].qty, 0) };
+  }).sort((a, b) => b.count - a.count || a.sum - b.sum || compare(cpNorm(a.store), cpNorm(b.store)));
+
+  const plans = [];
+  let previousWinner = null;
+  for (let k = 1; k <= Math.min(3, storeKeys.length); k++) {
+    let winner = null;
+    const evaluate = selected => {
+      const assignments = unassigned();
+      items.forEach((item, i) => {
+        selected.forEach(store => {
+          const price = prices[i].get(store);
+          if (price !== undefined && (!assignments[i].store || price < assignments[i].priceUsd)) {
+            assignments[i] = { key: item.key, store: storeNames.get(store), priceUsd: price };
+          }
+        });
+      });
+      const used = [...new Set(assignments.filter(a => a.store).map(a => cpNorm(a.store)))].sort(compare);
+      // Un conjunto con tiendas sin asignaciones pertenece a un k menor.
+      if (used.length !== k) return;
+      const plan = { k, stores: used.map(store => storeNames.get(store)), assignments,
+        covered: assignments.filter(a => a.store).length, ...totals(assignments) };
+      const order = selected.join('\n');
+      if (!winner || plan.covered > winner.covered || (plan.covered === winner.covered
+        && (plan.total < winner.total - 1e-9 || (Math.abs(plan.total - winner.total) <= 1e-9 && compare(order, winner.order) < 0)))) {
+        winner = { ...plan, order, signature: JSON.stringify(assignments) };
+      }
+    };
+    const combinations = (selected, start) => {
+      if (selected.length === k) { evaluate(selected); return; }
+      for (let i = start; i <= storeKeys.length - (k - selected.length); i++) combinations([...selected, storeKeys[i]], i + 1);
+    };
+    combinations([], 0);
+    if (winner && winner.signature !== previousWinner?.signature) {
+      const { order, signature, ...plan } = winner;
+      plans.push(plan);
+    }
+    previousWinner = winner;
+  }
+  const best = plans.reduce((best, plan) => !best || plan.covered > best.covered
+    || (plan.covered === best.covered && plan.total < best.total - 1e-9) ? plan : best, null);
+  return { current, plans, best, stores };
+}
+// cp-optimize:end
+
+function cpExistingPedido(store) {
+  return rows.filter(rowHasProduct).find(row => cpStoreMatchesPedido(store, row.pedido));
 }
 
 function cpPedidoFor(store) {
@@ -1500,9 +1606,156 @@ function cpRenderOffers() {
 
 function cpAddOffer(index) {
   const offer = cpState.model?.offers[index];
-  if (!offer || !cpState.category) return;
+  const path = document.querySelector('#cp-offers a')?.pathname;
+  if (!offer || !cpState.category || !/^\/[a-z0-9-]+_\d+\/$/.test(path || '')) return;
   addRow({ name: cpState.model.name.replace(/^Perfume\s+/i, ''), price: offer.priceUsd, qty: 1,
-    margin: marginForPriceUsd(offer.priceUsd, cpState.category), pedido: cpPedidoFor(offer.store) });
+    margin: marginForPriceUsd(offer.priceUsd, cpState.category), pedido: cpPedidoFor(offer.store),
+    cp: { path, name: cpState.model.name, category: cpState.category } });
+}
+
+const cpOptState = { requestId: 0, snapshot: null, items: [], result: null, failures: [], showAll: false, notice: '' };
+
+function cpOptSnapshot() {
+  return JSON.stringify({ list: currentListId, rows, fee: getRate('r-usdt-fee') });
+}
+
+function cpOptOpen() {
+  document.getElementById('cp-opt-panel').hidden = false;
+  document.getElementById('cp-opt-toggle').setAttribute('aria-expanded', 'true');
+  cpOptCalculate();
+}
+
+function cpOptClose() {
+  ++cpOptState.requestId;
+  cpOptState.result = null;
+  document.getElementById('cp-opt-panel').hidden = true;
+  document.getElementById('cp-opt-toggle').setAttribute('aria-expanded', 'false');
+}
+
+async function cpOptFetchOffers(path) {
+  if (!/^\/[a-z0-9-]+_\d+\/$/.test(path || '')) throw new Error('path inválido');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`${WORKER}/cp/ofertas?path=${encodeURIComponent(path)}`, { signal: controller.signal });
+    let data;
+    try { data = await response.json(); }
+    catch (error) {
+      if (controller.signal.aborted) throw error;
+      throw new Error('JSON inválido');
+    }
+    if (!response.ok || data?.error) throw new Error(data?.error || 'HTTP ' + response.status);
+    if (!data || typeof data.name !== 'string' || !Array.isArray(data.offers)) throw new Error('respuesta inválida');
+    return data.offers.filter(offer => offer && typeof offer.store === 'string' && cpNorm(offer.store)
+      && Number.isFinite(offer.priceUsd) && offer.priceUsd > 0);
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('timeout');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cpOptCalculate(notice = '') {
+  const requestId = ++cpOptState.requestId;
+  const snapshot = cpOptSnapshot();
+  const items = rows.filter(row => rowHasProduct(row) && row.cp).map(row => ({
+    key: row.id, name: row.name || row.cp.name, cp: { ...row.cp }, qty: row.qty,
+    currentPedido: row.pedido, currentPriceUsd: row.price, offers: [],
+  }));
+  const fixedPedidos = rows.filter(row => rowHasProduct(row) && !row.cp).map(row => row.pedido);
+  const fee = getRate('r-usdt-fee');
+  Object.assign(cpOptState, { snapshot, items, result: null, failures: [], showAll: false, notice });
+  const status = document.getElementById('cp-opt-status');
+  const button = document.getElementById('cp-opt-recalculate');
+  document.getElementById('cp-opt-results').innerHTML = '';
+  button.hidden = items.length < 2;
+  button.disabled = false;
+  if (items.length < 2) {
+    status.textContent = 'Agregá al menos 2 perfumes desde Compras Paraguai para optimizar';
+    return;
+  }
+  const paths = [...new Set(items.map(item => item.cp.path))];
+  status.textContent = (notice ? notice + '. ' : '') + `Buscando ofertas de ${paths.length} perfumes…`;
+  button.disabled = true;
+  try {
+    const responses = await Promise.allSettled(paths.map(cpOptFetchOffers));
+    if (requestId !== cpOptState.requestId) return;
+    if (snapshot !== cpOptSnapshot()) {
+      status.textContent = 'La lista o el fee cambió. Volvé a calcular.';
+      return;
+    }
+    responses.forEach((response, i) => {
+      const matching = items.filter(item => item.cp.path === paths[i]);
+      if (response.status === 'fulfilled') matching.forEach(item => { item.offers = response.value; });
+      else cpOptState.failures.push(`${matching.map(item => item.name).join(', ')}: ${cpError(response.reason)}`);
+    });
+    cpOptState.result = cpOptimize({ items, fixedPedidos, fee });
+    cpOptRender();
+  } catch (error) {
+    if (requestId === cpOptState.requestId) status.textContent = cpError(error);
+  } finally {
+    if (requestId === cpOptState.requestId) button.disabled = false;
+  }
+}
+
+function cpOptRender() {
+  const { result, items, failures, showAll, notice } = cpOptState;
+  if (!result) return;
+  const fee = getRate('r-usdt-fee');
+  const label = item => `${item.name} × ${item.qty}`;
+  document.getElementById('cp-opt-status').textContent = notice;
+  document.getElementById('cp-opt-results').innerHTML = `
+    ${failures.length ? `<p class="cp-status cp-opt-warning">${failures.map(cpEsc).join('<br>')}</p>` : ''}
+    <p><strong>Hoy: ${cpEsc(cpUsd(result.current.total))} en ${result.current.transfers} transferencia${result.current.transfers !== 1 ? 's' : ''}</strong></p>
+    <p class="cp-meta">Costos de los perfumes optimizables y fee de toda la lista. Los demás productos quedan fijos y su costo no se incluye. Los precios por perfume son por unidad.</p>
+    <div class="cp-opt-plans">${result.plans.map((plan, index) => {
+      const difference = result.current.total - plan.total;
+      const uncovered = items.filter((item, i) => !plan.assignments[i].store);
+      return `<article class="cp-opt-plan${plan === result.best ? ' cp-opt-best' : ''}">
+        <h4>${plan.k} ${plan.k === 1 ? 'tienda' : 'tiendas'}${plan === result.best ? '<span class="cp-badge">Más barato</span>' : ''}</h4>
+        <p>${plan.stores.map(cpEsc).join(' · ')}</p>
+        <ul>${plan.assignments.map((assignment, i) => `<li>${cpEsc(label(items[i]))} → ${cpEsc(assignment.store || items[i].currentPedido || 'sin Pedido')} · ${cpEsc(cpUsd(assignment.priceUsd))}${assignment.store ? '' : ' (queda igual)'}</li>`).join('')}</ul>
+        ${uncovered.length ? `<p class="cp-opt-warning">${plan.covered} de ${items.length}; quedan en su tienda: ${uncovered.map(item => cpEsc(item.name)).join(', ')}</p>` : ''}
+        <p>Costo ${cpEsc(cpUsd(plan.cost))} + ${plan.transfers} transferencia${plan.transfers !== 1 ? 's' : ''} × ${cpEsc(fmt_num(fee))} USDT = <strong>${cpEsc(cpUsd(plan.total))}</strong></p>
+        <p>${Math.abs(difference) < 1e-9 ? 'Igual que hoy' : difference > 0 ? `Ahorro ${cpEsc(cpUsd(difference))} contra hoy` : `${cpEsc(cpUsd(-difference))} más que hoy`}</p>
+        <button class="btn btn-outline" type="button" onclick="cpOptApply(${index})">Aplicar</button>
+      </article>`;
+    }).join('')}</div>
+    ${!result.plans.length ? '<p class="cp-status">Sin ofertas disponibles. Los perfumes quedan en su tienda actual.</p>' : ''}
+    ${result.stores.length ? `<h4>Ofertas por tienda</h4><div class="cp-table-wrap cp-opt-table"><table class="cp-table">
+      <thead><tr><th scope="col">Tienda</th>${items.map(item => `<th scope="col">${cpEsc(label(item))}</th>`).join('')}<th scope="col">Cobertura</th><th scope="col">Suma por cantidad</th></tr></thead>
+      <tbody>${result.stores.slice(0, showAll ? result.stores.length : 15).map(store => `<tr><th scope="row">${cpEsc(store.store)}</th>${store.prices.map(price => `<td>${price === null ? '—' : cpEsc(cpUsd(price))}</td>`).join('')}<td>tiene ${store.count} de ${items.length}</td><td>${cpEsc(cpUsd(store.sum))}</td></tr>`).join('')}</tbody>
+    </table></div>${result.stores.length > 15 && !showAll ? '<button class="btn btn-outline cp-opt-more" type="button" onclick="cpOptShowAll()">Ver todas</button>' : ''}` : ''}`;
+}
+
+function cpOptShowAll() {
+  if (cpOptState.snapshot !== cpOptSnapshot()) {
+    document.getElementById('cp-opt-status').textContent = 'La lista o el fee cambió. Volvé a calcular.';
+    return;
+  }
+  cpOptState.showAll = true;
+  cpOptRender();
+}
+
+function cpOptApply(index) {
+  const plan = cpOptState.result?.plans[index];
+  if (!plan) return;
+  if (cpOptState.snapshot !== cpOptSnapshot()) {
+    document.getElementById('cp-opt-status').textContent = 'La lista o el fee cambió. Volvé a calcular.';
+    return;
+  }
+  const changes = plan.assignments.filter(assignment => assignment.store).map(assignment => ({
+    row: rows.find(row => row.id === assignment.key), price: assignment.priceUsd, pedido: cpPedidoFor(assignment.store),
+  }));
+  changes.forEach(({ row, price, pedido }) => {
+    row.price = price;
+    row.pedido = pedido;
+    if (row.gananciaUSDOverride == null) row.margin = marginForPriceUsd(price, row.cp.category);
+  });
+  renderTable();
+  recalculate();
+  cpOptCalculate('Plan aplicado');
 }
 
 function onNameKeydown(e, rowId) {
@@ -1555,6 +1808,7 @@ function addRow(data = {}) {
     cliente: data.cliente ?? '',
     pedido: data.pedido ?? '',
     gananciaUSDOverride: data.gananciaUSDOverride ?? null,
+    cp: data.cp ?? null,
   });
   renderTable();
   recalculate();

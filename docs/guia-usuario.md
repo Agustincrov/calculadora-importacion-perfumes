@@ -130,6 +130,13 @@ Si el perfume no está en tus listas, podés buscar ofertas de tiendas desde la 
 
 **Ya en tu pedido** indica que la tienda coincide con un Pedido existente: no suma otro fee de transferencia. El costo es el precio que la tienda publica en Compras Paraguai y el producto puede no tener stock; confirmalo con la tienda.
 
+### Optimizar tiendas
+
+Si agregaste al menos 2 perfumes desde Compras Paraguai, tocá **Optimizar tiendas** para buscar opciones con menos transferencias: cada una cobra un fee. El panel muestra lo que cuesta hoy, planes de 1, 2 o 3 tiendas con el fee incluido, el plan **Más barato** y una tabla de ofertas por tienda. Si un plan no cubre todos los perfumes, los demás quedan en su tienda actual.
+
+Al tocar **Aplicar**, cambian el costo y el Pedido de los perfumes asignados; el margen se recalcula por categoría, salvo si escribiste **Gan. USD** a mano. Las demás filas quedan fijas y su Pedido cuenta como transferencia. Si cambiás el nombre de una fila a mano, deja de participar en la optimización.
+
+
 ---
 
 ## Generador de listas
@@ -255,13 +262,13 @@ La primera vez, antes de publicar Silkface, hay que pegar el `worker.js` nuevo e
 
 ## Ejemplo rápido
 
-Querés comprar un perfume que cuesta **USD 50**. El USDT está en **$1.500**, la comisión es **5 USD**, el envío fijo es **$5.000/producto** y la fee de transferencia es **1,5 USDT**.
+Querés comprar un perfume que cuesta **USD 50**. El USDT está en **$1.500**, la comisión es **4 USD**, el envío fijo es **$10.000/producto** y la fee de transferencia es **2 USDT**.
 
 1. Verificá que "USDT" diga 1.500.
 2. Cargá el producto con precio 50 y cantidad 1.
 3. Poné un margen del 30%.
 
-Costo: 50 × 1.500 = $75.000 + comisión $7.500 + envío $5.000 + fee $2.250 = **$89.750**. Precio de venta: $89.750 ÷ 0,70 = $128.214, redondeado a **$128.300**. Ganancia: **$38.550** (USD 25,70).
+Costo: 50 × 1.500 = $75.000 + comisión $6.000 + envío $10.000 + fee $3.000 = **$94.000**. Precio de venta: $94.000 ÷ 0,70 = $134.286, redondeado a **$134.300**. Ganancia: **$40.300** (USD 26,87).
 
 Si cargás más productos para el mismo cliente, cada uno suma su propio envío fijo, y la fee de transferencia se reparte entre todos los productos del mismo pedido.
 
