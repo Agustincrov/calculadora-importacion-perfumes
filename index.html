@@ -161,6 +161,30 @@
 
     hr.divider { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
 
+    /* ── Compras Paraguai (card 42) ── */
+    .cp-panel { margin-bottom: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; }
+    .cp-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .cp-input { flex: 1; min-width: 180px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+    .cp-status { margin: 10px 0; color: var(--muted); font-size: .85rem; }
+    .cp-results { display: grid; gap: 8px; }
+    .cp-model { display: block; width: 100%; padding: 10px; text-align: left; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+    .cp-model:hover { border-color: var(--accent); background: var(--accent-light); }
+    .cp-meta { display: block; margin-top: 4px; color: var(--muted); font-size: .8rem; }
+    .cp-singles { margin-top: 8px; }
+    .cp-singles summary { cursor: pointer; }
+    .cp-single { padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .cp-offers { margin-top: 16px; }
+    .cp-heading { font-size: 1rem; margin-bottom: 8px; }
+    .cp-category { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .cp-category select { padding: 6px; border: 1px solid var(--border); border-radius: 6px; }
+    .cp-table-wrap { overflow-x: auto; }
+    .cp-table { width: 100%; }
+    .cp-table th, .cp-table td { padding: 10px; text-align: left; white-space: normal; }
+    .cp-badge { display: inline-block; margin-left: 6px; color: var(--success); font-size: .75rem; }
+    .cp-panel button:disabled { opacity: .6; cursor: wait; }
+    .cp-panel a { color: var(--accent); }
+    .cp-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
     /* ── Products ── */
     .products-header {
       display: flex; align-items: center; justify-content: space-between;
@@ -529,6 +553,7 @@
           </svg>
           Importar catálogo
         </button>
+        <button id="cp-toggle" class="btn btn-outline" onclick="cpToggle()" aria-expanded="false" aria-controls="cp-panel">Buscar en Compras Paraguai</button>
         <input type="file" id="catalog-file" accept=".xls,.xlsx,.pdf" multiple style="display:none"
           onchange="importPlExcel(this.files, 'perfumes'); this.value=''" />
         <div id="catalog-tags" class="catalog-tags"></div>
@@ -547,6 +572,17 @@
           Exportar resumen
         </button>
       </div>
+    </div>
+
+    <div id="cp-panel" class="cp-panel" hidden>
+      <form class="cp-search" onsubmit="event.preventDefault(); cpSearch()">
+        <label for="cp-query">Perfume</label>
+        <input id="cp-query" class="cp-input" type="text" minlength="2" maxlength="80" required />
+        <button id="cp-search-button" class="btn btn-outline" type="submit">Buscar</button>
+      </form>
+      <p id="cp-status" class="cp-status" role="status" aria-live="polite"></p>
+      <div id="cp-results" class="cp-results"></div>
+      <div id="cp-offers" class="cp-offers"></div>
     </div>
 
     <div class="lists-tabs">
@@ -1302,6 +1338,173 @@ function addRowFromProduct(p) {
   addRow({ name: p.name, price: p.priceUsd, qty: 1, margin });
 }
 
+// ── Compras Paraguai (card 42) ──
+const cpState = { searchId: 0, offerId: 0, q: '', page: 0, pages: 1, items: [], model: null, category: '' };
+
+function cpEsc(value) {
+  return esc(String(value ?? '').replace(/&/g, '&amp;')).replace(/>/g, '&gt;').replace(/'/g, '&#39;');
+}
+
+function cpNorm(value) {
+  return plStripAccents(String(value ?? '').toLowerCase()).replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+}
+
+function cpExistingPedido(store) {
+  const normalized = cpNorm(store);
+  return rows.filter(rowHasProduct).find(row => {
+    const pedido = cpNorm(row.pedido);
+    return pedido && (normalized === pedido || normalized.startsWith(pedido + ' '));
+  });
+}
+
+function cpPedidoFor(store) {
+  return cpExistingPedido(store)?.pedido ?? store;
+}
+
+function cpToggle() {
+  const panel = document.getElementById('cp-panel');
+  panel.hidden = !panel.hidden;
+  document.getElementById('cp-toggle').setAttribute('aria-expanded', String(!panel.hidden));
+  if (!panel.hidden) {
+    cpRenderOffers();
+    document.getElementById('cp-query').focus();
+  }
+}
+
+function cpUsd(price) {
+  return Number.isFinite(price) ? 'US$ ' + price.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'sin precio';
+}
+
+function cpError(error) {
+  return 'No se pudo consultar Compras Paraguai (' + (error?.message || 'error desconocido') + ')';
+}
+
+async function cpFetch(url) {
+  const response = await fetch(url);
+  let data;
+  try { data = await response.json(); }
+  catch { throw new Error('JSON inválido'); }
+  if (!response.ok || data?.error) throw new Error(data?.error || 'HTTP ' + response.status);
+  return data;
+}
+
+async function cpSearch(more = false) {
+  const q = more ? cpState.q : document.getElementById('cp-query').value.trim();
+  const status = document.getElementById('cp-status');
+  if (q.length < 2 || q.length > 80) {
+    status.textContent = 'Ingresá entre 2 y 80 caracteres';
+    return;
+  }
+  const id = ++cpState.searchId;
+  const page = more ? cpState.page + 1 : 1;
+  if (!more) {
+    ++cpState.offerId;
+    Object.assign(cpState, { q, page: 0, pages: 1, items: [], model: null, category: '' });
+    document.getElementById('cp-results').innerHTML = '';
+    document.getElementById('cp-offers').innerHTML = '';
+  }
+  status.textContent = 'Buscando…';
+  document.getElementById('cp-search-button').disabled = true;
+  const moreButton = document.getElementById('cp-more');
+  if (moreButton) moreButton.disabled = true;
+  try {
+    const data = await cpFetch(`${WORKER}/cp/buscar?q=${encodeURIComponent(q)}&page=${page}`);
+    if (id !== cpState.searchId) return;
+    if (!data || !Array.isArray(data.items) || !Number.isInteger(data.pages) || data.page !== page) throw new Error('respuesta inválida');
+    const items = data.items.filter(item => item && typeof item.name === 'string' && typeof item.path === 'string'
+      && typeof item.grouped === 'boolean' && /^\/[a-z0-9-]+_{1,2}\d+\/$/.test(item.path));
+    cpState.items.push(...items);
+    cpState.page = page;
+    cpState.pages = data.pages;
+    cpRenderResults();
+    status.textContent = cpState.items.length ? `${cpState.items.length} resultados para «${q}»` : `Sin resultados para «${q}»`;
+  } catch (error) {
+    if (id === cpState.searchId) status.textContent = cpError(error);
+  } finally {
+    if (id === cpState.searchId) {
+      document.getElementById('cp-search-button').disabled = false;
+      const button = document.getElementById('cp-more');
+      if (button) button.disabled = false;
+    }
+  }
+}
+
+function cpRenderResults() {
+  const singlesOpen = document.getElementById('cp-singles')?.open;
+  const grouped = [], singles = [];
+  cpState.items.forEach((item, index) => {
+    if (item.grouped) {
+      grouped.push(`<button class="cp-model" type="button" onclick="cpLoadOffers(${index})">${cpEsc(item.name)}<span class="cp-meta">${cpEsc(item.offers)} ofertas · desde ${cpEsc(cpUsd(item.priceUsd))}</span></button>`);
+    } else {
+      singles.push(`<div class="cp-single"><a href="https://www.comprasparaguai.com.br${cpEsc(item.path)}" target="_blank" rel="noopener">${cpEsc(item.name)}</a><span class="cp-meta">${cpEsc(item.store)} · ${cpEsc(cpUsd(item.priceUsd))}</span></div>`);
+    }
+  });
+  document.getElementById('cp-results').innerHTML = grouped.join('')
+    + (singles.length ? `<details id="cp-singles" class="cp-singles"${singlesOpen ? ' open' : ''}><summary>Publicaciones sueltas (${singles.length})</summary>${singles.join('')}</details>` : '')
+    + (cpState.pages > cpState.page ? '<button id="cp-more" class="btn btn-outline" type="button" onclick="cpSearch(true)">Más resultados</button>' : '');
+}
+
+async function cpLoadOffers(index) {
+  const item = cpState.items[index];
+  if (!item?.grouped || !/^\/[a-z0-9-]+_\d+\/$/.test(item.path)) return;
+  const id = ++cpState.offerId;
+  cpState.model = null;
+  const container = document.getElementById('cp-offers');
+  container.textContent = 'Cargando ofertas…';
+  try {
+    const data = await cpFetch(`${WORKER}/cp/ofertas?path=${encodeURIComponent(item.path)}`);
+    if (id !== cpState.offerId) return;
+    if (!data || typeof data.name !== 'string' || !Array.isArray(data.offers)) throw new Error('respuesta inválida');
+    const brand = detectKnownBrand(data.name);
+    const category = plCategoryFor({ name: data.name, brand, siteCat: '', sourceLabel: '' });
+    cpState.category = ['disenador', 'arabe', 'nicho'].includes(category) ? category : '';
+    cpState.model = { name: data.name, offers: data.offers.filter(offer => offer && typeof offer.store === 'string'
+      && Number.isFinite(offer.priceUsd) && offer.priceUsd > 0).sort((a, b) => a.priceUsd - b.priceUsd) };
+    container.innerHTML = `<h3 class="cp-heading">${cpEsc(data.name)}</h3>
+      <a href="https://www.comprasparaguai.com.br${cpEsc(item.path)}" target="_blank" rel="noopener">ver en Compras Paraguai</a>
+      <div class="cp-category"><label for="cp-category">Categoría</label><select id="cp-category" onchange="cpSetCategory(this.value)">
+        <option value="">Elegí categoría</option><option value="disenador">Diseñador</option><option value="arabe">Árabe</option><option value="nicho">Nicho</option>
+      </select><span class="cp-meta">${cpEsc(brand || 'marca no detectada')}</span></div>
+      <div id="cp-offer-table" class="cp-table-wrap"></div>`;
+    document.getElementById('cp-category').value = cpState.category;
+    cpRenderOffers();
+  } catch (error) {
+    if (id === cpState.offerId) container.textContent = cpError(error);
+  }
+}
+
+function cpSetCategory(category) {
+  cpState.category = ['disenador', 'arabe', 'nicho'].includes(category) ? category : '';
+  cpRenderOffers();
+}
+
+function cpRenderOffers() {
+  if (document.getElementById('cp-panel')?.hidden || !cpState.model) return;
+  const table = document.getElementById('cp-offer-table');
+  if (!table) return;
+  const category = cpState.category;
+  table.innerHTML = `<table class="cp-table"><thead><tr><th>Tienda</th><th>Costo US$</th>${category ? '<th>Precio de venta ARS</th><th></th>' : ''}</tr></thead><tbody>`
+    + cpState.model.offers.map((offer, index) => {
+      let price = '';
+      if (category) {
+        const margin = marginForPriceUsd(offer.priceUsd, category);
+        const simulated = { price: offer.priceUsd, qty: 1, tipo: 'cliente', pedido: cpPedidoFor(offer.store), margin, gananciaUSDOverride: null };
+        const ctx = getCostingContext([...rows, simulated]);
+        const costoTotal = computeRowCosting(simulated, ctx).costoTotal;
+        price = `<td>${cpEsc(fmt_ars(roundUpToStep(costoTotal / (1 - margin / 100), ctx.roundStep)))}</td><td><button class="btn btn-outline" type="button" onclick="cpAddOffer(${index})">Agregar</button></td>`;
+      }
+      return `<tr><td>${cpEsc(offer.store)}${cpExistingPedido(offer.store) ? '<span class="cp-badge">ya en tu pedido</span>' : ''}${offer.ecommerce ? '<span class="cp-meta">envío a Brasil</span>' : ''}${offer.productName ? `<span class="cp-meta">${cpEsc(offer.productName)}</span>` : ''}</td><td>${cpEsc(cpUsd(offer.priceUsd))}</td>${price}</tr>`;
+    }).join('') + '</tbody></table>'
+    + (cpState.model.offers.length ? '' : '<p class="cp-status">Sin ofertas disponibles</p>');
+}
+
+function cpAddOffer(index) {
+  const offer = cpState.model?.offers[index];
+  if (!offer || !cpState.category) return;
+  addRow({ name: cpState.model.name.replace(/^Perfume\s+/i, ''), price: offer.priceUsd, qty: 1,
+    margin: marginForPriceUsd(offer.priceUsd, cpState.category), pedido: cpPedidoFor(offer.store) });
+}
+
 function onNameKeydown(e, rowId) {
   const el = document.getElementById('ac-global');
   if (!el || !el.classList.contains('open') || acCurrentRowId !== rowId) return;
@@ -1525,7 +1728,7 @@ function roundUpToStep(value, step) {
 // fee USDT ni envío real (si no, "Reset" dejaba el resumen con montos aunque no hubiera nada).
 function rowHasProduct(r) { return r.price > 0; }
 
-function getCostingContext() {
+function getCostingContext(rowsArg = rows) {
   const usdt       = getRate('r-usdt');
   const comUSD     = getRate('r-comision');
   const envioFijo  = getRate('r-envio-fijo');
@@ -1535,7 +1738,7 @@ function getCostingContext() {
 
   // Transferencias USDT = nombres de "Pedido" distintos entre las filas con producto (default 1
   // si ninguna tiene pedido cargado — nunca 0 transferencias si hay filas).
-  const filasUsdt = rows.filter(rowHasProduct);
+  const filasUsdt = rowsArg.filter(rowHasProduct);
   const pedidoNameSet = new Set(
     filasUsdt.filter(r => (r.pedido ?? '').trim()).map(r => r.pedido.trim().toLowerCase())
   );
@@ -1718,6 +1921,7 @@ function recalculate() {
   }
 
   debouncedSave();
+  cpRenderOffers();
 }
 
 function setCell(id, text) {
