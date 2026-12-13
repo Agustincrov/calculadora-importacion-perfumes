@@ -128,6 +128,8 @@ Si el perfume no está en tus listas, podés buscar ofertas de tiendas desde la 
 2. Elegí un modelo para ver sus ofertas por tienda y el precio de venta calculado. Las publicaciones sueltas aparecen plegadas; **Más resultados** carga otra página si está disponible.
 3. Revisá la categoría y elegila si no se detectó. Tocá **Agregar** en la tienda elegida para sumar una fila a la Calculadora.
 
+Mega Eletro y Mega Eletrônicos no se muestran: no se compra en esas tiendas. El «desde» de la lista de modelos lo calcula Compras Paraguai y puede ser el precio de una de ellas.
+
 **Ya en tu pedido** indica que la tienda coincide con un Pedido existente: no suma otro fee de transferencia. El costo es el precio que la tienda publica en Compras Paraguai y el producto puede no tener stock; confirmalo con la tienda.
 
 ### Optimizar tiendas
