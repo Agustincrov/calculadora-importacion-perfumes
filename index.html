@@ -1368,6 +1368,10 @@ function addRowFromProduct(p) {
 // ── Compras Paraguai (card 42) ──
 const cpState = { searchId: 0, offerId: 0, q: '', page: 0, pages: 1, items: [], model: null, category: '' };
 
+// Tiendas que no se usan: no aparecen en ofertas, sueltas ni en Optimizar tiendas (card 44). Comparación con cpNorm.
+const CP_EXCLUDED_STORES = new Set(['mega eletro', 'mega eletronicos']);
+function cpExcludedStore(store) { return CP_EXCLUDED_STORES.has(cpNorm(store)); }
+
 function cpEsc(value) {
   return esc(String(value ?? '').replace(/&/g, '&amp;')).replace(/>/g, '&gt;').replace(/'/g, '&#39;');
 }
@@ -1541,7 +1545,7 @@ function cpRenderResults() {
   cpState.items.forEach((item, index) => {
     if (item.grouped) {
       grouped.push(`<button class="cp-model" type="button" onclick="cpLoadOffers(${index})">${cpEsc(item.name)}<span class="cp-meta">${cpEsc(item.offers)} ofertas · desde ${cpEsc(cpUsd(item.priceUsd))}</span></button>`);
-    } else {
+    } else if (!cpExcludedStore(item.store)) {
       singles.push(`<div class="cp-single"><a href="https://www.comprasparaguai.com.br${cpEsc(item.path)}" target="_blank" rel="noopener">${cpEsc(item.name)}</a><span class="cp-meta">${cpEsc(item.store)} · ${cpEsc(cpUsd(item.priceUsd))}</span></div>`);
     }
   });
@@ -1564,7 +1568,7 @@ async function cpLoadOffers(index) {
     const brand = detectKnownBrand(data.name);
     const category = plCategoryFor({ name: data.name, brand, siteCat: '', sourceLabel: '' });
     cpState.category = ['disenador', 'arabe', 'nicho'].includes(category) ? category : '';
-    cpState.model = { name: data.name, offers: data.offers.filter(offer => offer && typeof offer.store === 'string'
+    cpState.model = { name: data.name, offers: data.offers.filter(offer => offer && typeof offer.store === 'string' && !cpExcludedStore(offer.store)
       && Number.isFinite(offer.priceUsd) && offer.priceUsd > 0).sort((a, b) => a.priceUsd - b.priceUsd) };
     container.innerHTML = `<h3 class="cp-heading">${cpEsc(data.name)}</h3>
       <a href="https://www.comprasparaguai.com.br${cpEsc(item.path)}" target="_blank" rel="noopener">ver en Compras Paraguai</a>
@@ -1646,7 +1650,7 @@ async function cpOptFetchOffers(path) {
     }
     if (!response.ok || data?.error) throw new Error(data?.error || 'HTTP ' + response.status);
     if (!data || typeof data.name !== 'string' || !Array.isArray(data.offers)) throw new Error('respuesta inválida');
-    return data.offers.filter(offer => offer && typeof offer.store === 'string' && cpNorm(offer.store)
+    return data.offers.filter(offer => offer && typeof offer.store === 'string' && cpNorm(offer.store) && !cpExcludedStore(offer.store)
       && Number.isFinite(offer.priceUsd) && offer.priceUsd > 0);
   } catch (error) {
     if (controller.signal.aborted) throw new Error('timeout');
